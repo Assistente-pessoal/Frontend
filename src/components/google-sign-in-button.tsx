@@ -5,6 +5,8 @@ import { useAppSettings } from '@/context/app-settings';
 
 type Props = {
   onPress(): void;
+  onCredential?(idToken: string): void;
+  onError?(message: string): void;
   disabled?: boolean;
 };
 

@@ -20,26 +20,30 @@ export type ApiReminder = {
   createdAt: string;
 };
 
-function pick<T extends string>(value: unknown, allowed: readonly T[], fallback: T): T {
-  return allowed.includes(value as T) ? (value as T) : fallback;
-}
-
-function parseReminder(value: unknown): ApiReminder | null {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+function parseReminder(value: unknown, index: number): ApiReminder {
+  const invalid = (): never => {
+    throw new Error(`A Agenda API retornou um lembrete inválido (item ${index + 1}). Confira se frontend e backend usam a mesma versão do contrato.`);
+  };
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return invalid();
   const r = value as Record<string, unknown>;
-  if (typeof r.id !== 'string' || typeof r.title !== 'string') return null;
+  if (typeof r.id !== 'string' || !r.id.trim() || typeof r.title !== 'string' || !r.title.trim()) return invalid();
+  if (r.description !== null && typeof r.description !== 'string') return invalid();
+  if (r.remindAt !== null && typeof r.remindAt !== 'string') return invalid();
+  if (!['LOW', 'MEDIUM', 'HIGH'].includes(r.priority as string)) return invalid();
+  if (!['ONCE', 'DAILY', 'WEEKLY', 'MONTHLY'].includes(r.recurrence as string)) return invalid();
+  if (!['ACTIVE', 'COMPLETED', 'LOST'].includes(r.status as string)) return invalid();
+  if (!Array.isArray(r.categoryIds) || !r.categoryIds.every((id) => typeof id === 'string')) return invalid();
+  if (typeof r.createdAt !== 'string' || !r.createdAt) return invalid();
   return {
     id: r.id,
     title: r.title,
-    description: typeof r.description === 'string' ? r.description : null,
-    remindAt: typeof r.remindAt === 'string' ? r.remindAt : null,
-    priority: pick(r.priority, ['LOW', 'MEDIUM', 'HIGH'] as const, 'MEDIUM'),
-    recurrence: pick(r.recurrence, ['ONCE', 'DAILY', 'WEEKLY', 'MONTHLY'] as const, 'ONCE'),
-    status: pick(r.status, ['ACTIVE', 'COMPLETED', 'LOST'] as const, 'ACTIVE'),
-    categoryIds: Array.isArray(r.categoryIds)
-      ? r.categoryIds.filter((id): id is string => typeof id === 'string')
-      : [],
-    createdAt: typeof r.createdAt === 'string' ? r.createdAt : '',
+    description: r.description,
+    remindAt: r.remindAt,
+    priority: r.priority as ReminderPriority,
+    recurrence: r.recurrence as ReminderRecurrence,
+    status: r.status as ReminderStatus,
+    categoryIds: r.categoryIds as string[],
+    createdAt: r.createdAt,
   };
 }
 
@@ -83,7 +87,7 @@ export async function listReminders(
   if (!Array.isArray(payload)) {
     throw new Error('A Agenda API respondeu, mas o formato da lista é inválido.');
   }
-  return payload.map(parseReminder).filter((r): r is ApiReminder => r !== null);
+  return payload.map(parseReminder);
 }
 async function sendAuthorized(
   path: string,

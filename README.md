@@ -9,6 +9,7 @@ agendar uma notificação local quando a interpretação contém uma data e um h
 ## Recursos
 
 - Cadastro, login e sessões autenticadas por tokens opacos Bearer.
+- Login Google no navegador via Google Identity Services, validado pela Agenda API.
 - Composição por texto ou reconhecimento de voz em português brasileiro.
 - Rascunho preservado durante a navegação da sessão, com limpeza ao sair da conta.
 - Confirmação do último lembrete salvo e diagnóstico da conexão com a API.
@@ -45,11 +46,19 @@ Crie `.env.local` na raiz do frontend para usar o backend executado no mesmo com
 
 ```dotenv
 EXPO_PUBLIC_API_URL=http://localhost:8080
+EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID=seu-web-client-id.apps.googleusercontent.com
 ```
 
 Informe somente a raiz da API, sem `/auth`, `/login` ou `/api` ao final.
 O arquivo `.env.local` é ignorado pelo Git. Variáveis `EXPO_PUBLIC_*` fazem parte do
 aplicativo distribuído: não coloque senhas, tokens ou outros segredos nelas.
+
+No Google Cloud Console, crie/use um OAuth Client ID do tipo **Web application** e
+adicione `http://localhost:8082` como origem JavaScript autorizada (adicione
+`http://127.0.0.1:8082` se abrir o site por esse endereço). Use o mesmo ID público em
+`EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID` no frontend e `GOOGLE_WEB_CLIENT_ID` no backend;
+este fluxo GIS não usa client secret. Para produção, autorize a origem HTTPS do frontend
+e configure a mesma origem em `AUTH_CORS_ALLOWED_ORIGINS` no servidor.
 
 Inicie o Expo e abra o endereço informado no terminal:
 
@@ -115,6 +124,7 @@ desenvolvimento ou um túnel HTTPS.
 |---|---|---|
 | `POST` | `/users` | Cadastro |
 | `POST` | `/auth/login` | Login e emissão da sessão |
+| `POST` | `/auth/google` | Login Google e emissão da sessão |
 | `GET` | `/auth/me` | Validação da sessão |
 | `POST` | `/auth/logout` | Revogação da sessão |
 | `GET` | `/api/vox/health` | Disponibilidade HTTP da API |
@@ -124,6 +134,11 @@ Chamadas privadas enviam `Authorization: Bearer <token>`. O servidor determina o
 proprietário dos registros. O token fica no **SecureStore** nas plataformas nativas
 e somente **em memória** na web; recarregar a página pode exigir novo login.
 Senhas e tokens não devem ser registrados em logs ou arquivos `.env`.
+
+`POST /api/vox/transcriptions` persiste no mesmo repositório consultado por
+`GET /reminders?status=ACTIVE`. A tela recarrega a lista ao entrar e após salvar.
+Erros da API usam `{ "message": "..." }`; respostas de lista incompatíveis são
+reportadas como erro de contrato, sem descartar lembretes silenciosamente.
 
 O health confirma que a rota HTTP responde; não garante que MongoDB e interpretador
 estejam disponíveis. A tela **Lembretes** mostra o endereço ativo e permite repetir
@@ -157,7 +172,7 @@ npm run check
 |---|---|
 | `npm run typecheck` | Tipos TypeScript, sem emissão de arquivos |
 | `npm run lint` | Regras de código e hooks React |
-| `npm test` | Testes automatizados (regressão e regras de negócio dos lembretes) |
+| `npm test` | Testes automatizados de regressão |
 | `npm run check` | Typecheck, lint e testes |
 | `npx expo-doctor` | Compatibilidade de dependências e configuração Expo |
 | `npx expo export --platform web` | Geração do bundle e das rotas web |
@@ -183,35 +198,6 @@ Ao manter o projeto:
 - Adicione regressões ao corrigir falhas de rede, sessão e operações assíncronas.
 - Instale dependências Expo com `npx expo install <pacote>` para respeitar o SDK.
 - Execute as verificações e revise o destino da API antes de gerar um APK.
-
-## CI/CD (GitHub Actions)
-
-O pipeline fica em `.github/workflows/ci-cd.yml` e usa **Entrega Contínua**.
-
-| Evento | O que roda |
-|---|---|
-| Pull Request aberto/atualizado para `main` | Job **CI** (validar, testar, construir, guardar artefato) |
-| Push/merge na `main` | Job **CI** + Job **CD** (publica uma versão identificada) |
-
-Etapas do CI: obter código → preparar Node.js → `npm ci` → `typecheck` → `lint` →
-`npm test` → `expo export --platform web` → empacotar `.zip` → `upload-artifact`.
-O job **CD** declara `needs: ci`; se qualquer teste ou o build falhar, ele não executa.
-Ele cria uma *Release* `vX.Y.Z-build.N` com o pacote `synapse-web-v*.zip`, disponível
-na aba **Releases** para implantação manual (basta extrair o `.zip` em qualquer
-hospedagem estática).
-
-Configuração no repositório (Settings → Secrets and variables → Actions):
-
-| Tipo | Nome | Uso |
-|---|---|---|
-| Variable | `NODE_VERSION` (opcional) | Versão do Node.js (padrão `22`) |
-| Variable | `EXPO_PUBLIC_API_URL` (opcional) | URL pública da API embutida no build web |
-| Secret | `EXPO_TOKEN` | Somente para o workflow manual de APK (EAS) |
-| Secret automático | `GITHUB_TOKEN` | Usado pelo CD para criar a Release (não precisa cadastrar) |
-
-Fluxo de branches: `main` (estável) ← Pull Requests ← `feature/*` e `fix/*`.
-Em *Settings → Branches*, proteja a `main` exigindo o check **CI - Validar, testar e construir**.
-O roteiro da demonstração está em [`DEMONSTRACAO_CICD.md`](DEMONSTRACAO_CICD.md).
 
 ## Gerar APK com EAS
 
@@ -246,9 +232,10 @@ também exige `npm run check` antes de iniciar o build EAS.
 
 ## Escopo atual
 
-A tela **Lembretes** apresenta o último resultado desta sessão; um histórico unificado,
-edição/exclusão e sincronização completa de notificações dependem de evolução integrada
-com o backend. A interpretação cobre as regras disponíveis no microserviço.
+A tela **Lembretes** mostra a lista de lembretes ativos persistidos pelo backend e o
+último resultado desta sessão. Edição/exclusão e sincronização completa de notificações
+dependem de evolução integrada com o backend. A interpretação cobre as regras disponíveis
+no microserviço.
 
 Antes de distribuir uma versão, valide em APK real: login, logout, permissões, voz,
 notificações, teclado, gestos, rotação e acessibilidade. A compatibilidade desejada
