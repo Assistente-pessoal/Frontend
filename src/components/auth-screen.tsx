@@ -156,12 +156,12 @@ export function AuthScreen() {
     }
   }
 
-  async function submitGoogle() {
+  async function submitGoogle(idToken?: string) {
     if (busy || switching.current) return;
     setError(null);
     setBusy(true);
     try {
-      await signInWithGoogle();
+      await signInWithGoogle(idToken);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Não foi possível entrar com o Google. Tente novamente.');
     } finally {
@@ -286,7 +286,12 @@ export function AuthScreen() {
                     <AppText style={[styles.dividerText, { color: palette.muted }]}>ou</AppText>
                     <View style={[styles.dividerLine, { backgroundColor: palette.outline }]} />
                   </View>
-                  <GoogleSignInButton disabled={busy} onPress={() => { void submitGoogle(); }} />
+                  <GoogleSignInButton
+                    disabled={busy}
+                    onPress={() => { void submitGoogle(); }}
+                    onCredential={(idToken) => { void submitGoogle(idToken); }}
+                    onError={(message) => setError(message)}
+                  />
                 </View>
               )}
               <AppText style={[styles.helper, { color: palette.muted }]}>Seus lembretes ficam associados à sua conta.</AppText>
