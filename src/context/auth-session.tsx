@@ -18,7 +18,7 @@ type AuthContextValue = {
   initializing: boolean;
   startupMessage: string | null;
   signIn(email: string, password: string): Promise<void>;
-  signInWithGoogle(): Promise<boolean>;
+  signInWithGoogle(idToken?: string): Promise<boolean>;
   signUp(name: string, email: string, password: string): Promise<void>;
   signOut(): Promise<void>;
 };
@@ -105,8 +105,8 @@ export function AuthSessionProvider({ children }: PropsWithChildren) {
     [beginSession],
   );
 
-  const signInWithGoogle = useCallback(async () => {
-    const idToken = await requestGoogleIdToken();
+  const signInWithGoogle = useCallback(async (providedIdToken?: string) => {
+    const idToken = providedIdToken ?? await requestGoogleIdToken();
     if (!idToken) return false;
     try {
       await beginSession(() => loginWithGoogleOnApi(idToken));

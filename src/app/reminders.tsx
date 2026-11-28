@@ -267,7 +267,7 @@ export default function RemindersScreen() {
             <Text style={[styles.tipTitle, { color: colors.accent }]}>Uma dica para começar</Text>
             <Text style={[styles.tipText, { color: colors.text }]}>Experimente: “Me lembre de ligar para a Ana amanhã às 10h”. Revise o texto e envie — o Synapse interpreta a data e o horário.</Text>
           </View>
-          <Text style={[styles.footer, { color: colors.muted }]}>Este painel apresenta o último lembrete desta sessão. Uma lista histórica depende de uma rota de consulta de lembretes no backend. por A lista mostra os lembretes ativos. Concluir, editar e filtrar por categoria chegam nas próximas etapas.</Text>
+          <Text style={[styles.footer, { color: colors.muted }]}>A lista apresenta os lembretes ativos persistidos pela API. Concluir, editar e filtrar por categoria chegam nas próximas etapas.</Text>
         </Animated.View>
       </ScrollView>
     </SafeAreaView>

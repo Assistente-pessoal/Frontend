@@ -1,10 +1,12 @@
 name: Synapse - Gerar APK Android (EAS)
 
-# Gerado sob demanda (Actions > Run workflow). O pipeline principal (ci-cd.yml)
-# cuida do CI/CD automático; este fluxo usa o segredo EXPO_TOKEN (GitHub Secrets).
 on:
-  workflow_dispatch:
+  push:
+    branches:
+      - main
 
+  workflow_dispatch:
+    
 permissions:
   contents: read
 
