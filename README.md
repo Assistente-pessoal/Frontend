@@ -157,7 +157,7 @@ npm run check
 |---|---|
 | `npm run typecheck` | Tipos TypeScript, sem emissão de arquivos |
 | `npm run lint` | Regras de código e hooks React |
-| `npm test` | Testes automatizados de regressão |
+| `npm test` | Testes automatizados (regressão e regras de negócio dos lembretes) |
 | `npm run check` | Typecheck, lint e testes |
 | `npx expo-doctor` | Compatibilidade de dependências e configuração Expo |
 | `npx expo export --platform web` | Geração do bundle e das rotas web |
@@ -183,6 +183,35 @@ Ao manter o projeto:
 - Adicione regressões ao corrigir falhas de rede, sessão e operações assíncronas.
 - Instale dependências Expo com `npx expo install <pacote>` para respeitar o SDK.
 - Execute as verificações e revise o destino da API antes de gerar um APK.
+
+## CI/CD (GitHub Actions)
+
+O pipeline fica em `.github/workflows/ci-cd.yml` e usa **Entrega Contínua**.
+
+| Evento | O que roda |
+|---|---|
+| Pull Request aberto/atualizado para `main` | Job **CI** (validar, testar, construir, guardar artefato) |
+| Push/merge na `main` | Job **CI** + Job **CD** (publica uma versão identificada) |
+
+Etapas do CI: obter código → preparar Node.js → `npm ci` → `typecheck` → `lint` →
+`npm test` → `expo export --platform web` → empacotar `.zip` → `upload-artifact`.
+O job **CD** declara `needs: ci`; se qualquer teste ou o build falhar, ele não executa.
+Ele cria uma *Release* `vX.Y.Z-build.N` com o pacote `synapse-web-v*.zip`, disponível
+na aba **Releases** para implantação manual (basta extrair o `.zip` em qualquer
+hospedagem estática).
+
+Configuração no repositório (Settings → Secrets and variables → Actions):
+
+| Tipo | Nome | Uso |
+|---|---|---|
+| Variable | `NODE_VERSION` (opcional) | Versão do Node.js (padrão `22`) |
+| Variable | `EXPO_PUBLIC_API_URL` (opcional) | URL pública da API embutida no build web |
+| Secret | `EXPO_TOKEN` | Somente para o workflow manual de APK (EAS) |
+| Secret automático | `GITHUB_TOKEN` | Usado pelo CD para criar a Release (não precisa cadastrar) |
+
+Fluxo de branches: `main` (estável) ← Pull Requests ← `feature/*` e `fix/*`.
+Em *Settings → Branches*, proteja a `main` exigindo o check **CI - Validar, testar e construir**.
+O roteiro da demonstração está em [`DEMONSTRACAO_CICD.md`](DEMONSTRACAO_CICD.md).
 
 ## Gerar APK com EAS
 

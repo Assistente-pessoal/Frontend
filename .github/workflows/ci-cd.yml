@@ -1,0 +1,121 @@
+name: Synapse - CI/CD
+
+# Gatilhos:
+#  - Pull Requests destinados à main (abertura, novos commits e reabertura) -> somente CI
+#  - Push na main (inclui o merge de um Pull Request)                      -> CI + CD
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# Cancela execuções antigas do mesmo PR/branch quando um novo commit chega.
+concurrency:
+  group: ci-cd-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Variável de repositório (Settings > Secrets and variables > Actions > Variables).
+  # Se não existir, usa o valor padrão após "||".
+  NODE_VERSION: ${{ vars.NODE_VERSION || '22' }}
+
+jobs:
+  # ---------------------------------------------------------------------------
+  # INTEGRAÇÃO CONTÍNUA (CI)
+  # ---------------------------------------------------------------------------
+  ci:
+    name: CI - Validar, testar e construir
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      artifact-file: ${{ steps.package.outputs.file }}
+    steps:
+      - name: Obter o código do repositório
+        uses: actions/checkout@v5
+
+      - name: Preparar o ambiente (Node.js ${{ env.NODE_VERSION }})
+        uses: actions/setup-node@v6
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+
+      - name: Instalar dependências
+        run: npm ci
+
+      - name: Verificar tipos (TypeScript)
+        run: npm run typecheck
+
+      - name: Verificar estilo e erros de código (ESLint)
+        run: npm run lint
+
+      - name: Executar testes automatizados
+        run: npm test
+
+      - name: Construir a aplicação (exportação web do Expo)
+        run: npx expo export --platform web
+        env:
+          EXPO_OFFLINE: '1'
+          # Configuração NÃO sigilosa: vem de uma variável do repositório.
+          # Variáveis EXPO_PUBLIC_* ficam visíveis no app final; nunca use Secrets aqui.
+          EXPO_PUBLIC_API_URL: ${{ vars.EXPO_PUBLIC_API_URL }}
+
+      - name: Definir a versão do artefato
+        id: version
+        run: |
+          BASE=$(node -p "require('./package.json').version")
+          echo "version=${BASE}-build.${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
+
+      - name: Empacotar o artefato
+        id: package
+        run: |
+          FILE="synapse-web-v${{ steps.version.outputs.version }}.zip"
+          (cd dist && zip -qr "../${FILE}" .)
+          echo "file=${FILE}" >> "$GITHUB_OUTPUT"
+          ls -lh "${FILE}"
+
+      - name: Armazenar o artefato gerado
+        uses: actions/upload-artifact@v4
+        with:
+          name: synapse-web
+          path: ${{ steps.package.outputs.file }}
+          if-no-files-found: error
+          retention-days: 30
+
+  # ---------------------------------------------------------------------------
+  # ENTREGA CONTÍNUA (CD)
+  # Só roda se o job "ci" terminou com sucesso (needs) e somente em push na main.
+  # Publica uma versão identificada (GitHub Release) pronta para implantação manual.
+  # ---------------------------------------------------------------------------
+  cd:
+    name: CD - Publicar versão (Entrega Contínua)
+    needs: ci
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write   # necessário para criar tag e release
+    steps:
+      - name: Baixar o artefato gerado pelo CI
+        uses: actions/download-artifact@v5
+        with:
+          name: synapse-web
+
+      - name: Publicar release com o pacote
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}   # token automático do GitHub Actions
+          VERSION: ${{ needs.ci.outputs.version }}
+          FILE: ${{ needs.ci.outputs.artifact-file }}
+        run: |
+          gh release create "v${VERSION}" "${FILE}" \
+            --repo "${GITHUB_REPOSITORY}" \
+            --target "${GITHUB_SHA}" \
+            --title "Synapse Web v${VERSION}" \
+            --generate-notes \
+            --prerelease
+          echo "### Versão publicada: v${VERSION}" >> "$GITHUB_STEP_SUMMARY"
+          echo "Disponível em: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/releases/tag/v${VERSION}" >> "$GITHUB_STEP_SUMMARY"
